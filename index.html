@@ -1,0 +1,1296 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title></title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/multi-style-layer.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.wms.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="data/wigshp_1.js"></script>
+        <script src="data/vmapshp_2.js"></script>
+        <script src="data/sentinelshp_3.js"></script>
+        <script src="data/kiedykolwiekshp_4.js"></script>
+        <script src="data/zawszeshp_5.js"></script>
+        <script src="data/wig_vmap_6.js"></script>
+        <script src="data/vmap_sentinel_7.js"></script>
+        <script>
+        var highlightLayer;
+        function highlightFeature(e) {
+            highlightLayer = e.target;
+
+            if (e.target.feature.geometry.type === 'LineString' || e.target.feature.geometry.type === 'MultiLineString') {
+              highlightLayer.setStyle({
+                color: 'rgba(255, 255, 0, 1.00)',
+              });
+            } else {
+              highlightLayer.setStyle({
+                fillColor: 'rgba(255, 255, 0, 1.00)',
+                fillOpacity: 1
+              });
+            }
+            highlightLayer.openPopup();
+        }
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        }).fitBounds([[52.46485594279296,21.037044211117692],[52.577934638312605,21.349796528436986]]);
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/tomchadwin/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+        }
+        map.createPane('pane_Raster_0');
+        map.getPane('pane_Raster_0').style.zIndex = 400;
+        var layer_Raster_0 = L.WMS.layer("https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution", "Raster", {
+            pane: 'pane_Raster_0',
+            format: 'image/png',
+            uppercase: true,
+            transparent: true,
+            continuousWorld : true,
+            tiled: true,
+            info_format: 'text/html',
+            opacity: 1,
+            identify: false,
+            attribution: '',
+        });
+        map.addLayer(layer_Raster_0);
+        function pop_wigshp_1(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Id'] !== null ? autolinker.link(String(feature.properties['Id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NoteType'] !== null ? autolinker.link(String(feature.properties['NoteType']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Name'] !== null ? autolinker.link(String(feature.properties['Name']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Notes'] !== null ? autolinker.link(String(feature.properties['Notes']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['created_us'] !== null ? autolinker.link(String(feature.properties['created_us']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['created_da'] !== null ? autolinker.link(String(feature.properties['created_da']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['last_edite'] !== null ? autolinker.link(String(feature.properties['last_edite']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['last_edi_1'] !== null ? autolinker.link(String(feature.properties['last_edi_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['obwod'] !== null ? autolinker.link(String(feature.properties['obwod']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['compacness'] !== null ? autolinker.link(String(feature.properties['compacness']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['pole_powie'] !== null ? autolinker.link(String(feature.properties['pole_powie']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_wigshp_1_0() {
+            return {
+                pane: 'pane_wigshp_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(5,166,178,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_wigshp_1');
+        map.getPane('pane_wigshp_1').style.zIndex = 401;
+        map.getPane('pane_wigshp_1').style['mix-blend-mode'] = 'normal';
+        var layer_wigshp_1 = new L.geoJson(json_wigshp_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_wigshp_1',
+            layerName: 'layer_wigshp_1',
+            pane: 'pane_wigshp_1',
+            onEachFeature: pop_wigshp_1,
+            style: style_wigshp_1_0,
+        });
+        bounds_group.addLayer(layer_wigshp_1);
+        map.addLayer(layer_wigshp_1);
+        function pop_vmapshp_2(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DLUG_BRZEG'] !== null ? autolinker.link(String(feature.properties['DLUG_BRZEG']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DLUGOSC'] !== null ? autolinker.link(String(feature.properties['DLUGOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DOKLADNOSC'] !== null ? autolinker.link(String(feature.properties['DOKLADNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DOSTEPNOSC'] !== null ? autolinker.link(String(feature.properties['DOSTEPNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['GLEBOKOSC'] !== null ? autolinker.link(String(feature.properties['GLEBOKOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ISTNIENIE'] !== null ? autolinker.link(String(feature.properties['ISTNIENIE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_HYDRO'] !== null ? autolinker.link(String(feature.properties['KAT_HYDRO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_PLYWU'] !== null ? autolinker.link(String(feature.properties['KAT_PLYWU']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_POJEMN'] !== null ? autolinker.link(String(feature.properties['KAT_POJEMN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_POLOZ'] !== null ? autolinker.link(String(feature.properties['KAT_POLOZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_WODY'] !== null ? autolinker.link(String(feature.properties['KAT_WODY']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAJW_WYS'] !== null ? autolinker.link(String(feature.properties['NAJW_WYS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAZWA'] !== null ? autolinker.link(String(feature.properties['NAZWA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OBIEKT'] !== null ? autolinker.link(String(feature.properties['OBIEKT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OPR_UPUST'] !== null ? autolinker.link(String(feature.properties['OPR_UPUST']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OPR_ZBURZ'] !== null ? autolinker.link(String(feature.properties['OPR_ZBURZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POCH_HYDRO'] !== null ? autolinker.link(String(feature.properties['POCH_HYDRO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PRED_PRZEP'] !== null ? autolinker.link(String(feature.properties['PRED_PRZEP']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SREDNIA_GL'] !== null ? autolinker.link(String(feature.properties['SREDNIA_GL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['STAT_EKSPL'] !== null ? autolinker.link(String(feature.properties['STAT_EKSPL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SZEROKOSC'] !== null ? autolinker.link(String(feature.properties['SZEROKOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TAJNOSC'] !== null ? autolinker.link(String(feature.properties['TAJNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TYP_AKWED'] !== null ? autolinker.link(String(feature.properties['TYP_AKWED']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TYP_WYBRZ'] !== null ? autolinker.link(String(feature.properties['TYP_WYBRZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ZN_ORIENT'] !== null ? autolinker.link(String(feature.properties['ZN_ORIENT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POWIERZCHN'] !== null ? autolinker.link(String(feature.properties['POWIERZCHN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ID'] !== null ? autolinker.link(String(feature.properties['ID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['pole_pow'] !== null ? autolinker.link(String(feature.properties['pole_pow']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['obwod'] !== null ? autolinker.link(String(feature.properties['obwod']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_vmapshp_2_0() {
+            return {
+                pane: 'pane_vmapshp_2',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(0,232,217,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_vmapshp_2');
+        map.getPane('pane_vmapshp_2').style.zIndex = 402;
+        map.getPane('pane_vmapshp_2').style['mix-blend-mode'] = 'normal';
+        var layer_vmapshp_2 = new L.geoJson(json_vmapshp_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_vmapshp_2',
+            layerName: 'layer_vmapshp_2',
+            pane: 'pane_vmapshp_2',
+            onEachFeature: pop_vmapshp_2,
+            style: style_vmapshp_2_0,
+        });
+        bounds_group.addLayer(layer_vmapshp_2);
+        map.addLayer(layer_vmapshp_2);
+        function pop_sentinelshp_3(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Id'] !== null ? autolinker.link(String(feature.properties['Id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['gridcode'] !== null ? autolinker.link(String(feature.properties['gridcode']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['InPoly_FID'] !== null ? autolinker.link(String(feature.properties['InPoly_FID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['pole_pow'] !== null ? autolinker.link(String(feature.properties['pole_pow']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['obwod'] !== null ? autolinker.link(String(feature.properties['obwod']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        var pattern_sentinelshp_3_0 = new L.StripePattern({
+            weight: 0.3,
+            spaceWeight: 2.0,
+            color: '#ffffff',
+            opacity: 1.0,
+            spaceOpacity: 0,
+            angle: 315
+        });
+        pattern_sentinelshp_3_0.addTo(map);
+        function style_sentinelshp_3_0() {
+            return {
+                pane: 'pane_sentinelshp_3',
+                stroke: false,
+                fillOpacity: 1,
+                fillPattern: pattern_sentinelshp_3_0,
+                interactive: true,
+            }
+        }
+        function style_sentinelshp_3_1() {
+            return {
+                pane: 'pane_sentinelshp_3',
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 2.0,
+                fillOpacity: 0,
+                interactive: true,
+            }
+        }
+        map.createPane('pane_sentinelshp_3');
+        map.getPane('pane_sentinelshp_3').style.zIndex = 403;
+        map.getPane('pane_sentinelshp_3').style['mix-blend-mode'] = 'normal';
+        var layer_sentinelshp_3 = new L.geoJson.multiStyle(json_sentinelshp_3, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_sentinelshp_3',
+            layerName: 'layer_sentinelshp_3',
+            pane: 'pane_sentinelshp_3',
+            onEachFeature: pop_sentinelshp_3,
+            styles: [style_sentinelshp_3_0,style_sentinelshp_3_1,]
+        });
+        bounds_group.addLayer(layer_sentinelshp_3);
+        map.addLayer(layer_sentinelshp_3);
+        function pop_kiedykolwiekshp_4(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FID_poligo'] !== null ? autolinker.link(String(feature.properties['FID_poligo']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Id'] !== null ? autolinker.link(String(feature.properties['Id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['gridcode'] !== null ? autolinker.link(String(feature.properties['gridcode']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['InPoly_FID'] !== null ? autolinker.link(String(feature.properties['InPoly_FID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FID_Rzeka_'] !== null ? autolinker.link(String(feature.properties['FID_Rzeka_']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Id_1'] !== null ? autolinker.link(String(feature.properties['Id_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NoteType'] !== null ? autolinker.link(String(feature.properties['NoteType']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Name'] !== null ? autolinker.link(String(feature.properties['Name']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Notes'] !== null ? autolinker.link(String(feature.properties['Notes']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['created_us'] !== null ? autolinker.link(String(feature.properties['created_us']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['created_da'] !== null ? autolinker.link(String(feature.properties['created_da']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['last_edite'] !== null ? autolinker.link(String(feature.properties['last_edite']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['last_edi_1'] !== null ? autolinker.link(String(feature.properties['last_edi_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['pole_pow'] !== null ? autolinker.link(String(feature.properties['pole_pow']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['obwod'] !== null ? autolinker.link(String(feature.properties['obwod']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['compacness'] !== null ? autolinker.link(String(feature.properties['compacness']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FID_rzeka1'] !== null ? autolinker.link(String(feature.properties['FID_rzeka1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DLUG_BRZEG'] !== null ? autolinker.link(String(feature.properties['DLUG_BRZEG']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DLUGOSC'] !== null ? autolinker.link(String(feature.properties['DLUGOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DOKLADNOSC'] !== null ? autolinker.link(String(feature.properties['DOKLADNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DOSTEPNOSC'] !== null ? autolinker.link(String(feature.properties['DOSTEPNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['GLEBOKOSC'] !== null ? autolinker.link(String(feature.properties['GLEBOKOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ISTNIENIE'] !== null ? autolinker.link(String(feature.properties['ISTNIENIE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_HYDRO'] !== null ? autolinker.link(String(feature.properties['KAT_HYDRO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_PLYWU'] !== null ? autolinker.link(String(feature.properties['KAT_PLYWU']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_POJEMN'] !== null ? autolinker.link(String(feature.properties['KAT_POJEMN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_POLOZ'] !== null ? autolinker.link(String(feature.properties['KAT_POLOZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_WODY'] !== null ? autolinker.link(String(feature.properties['KAT_WODY']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAJW_WYS'] !== null ? autolinker.link(String(feature.properties['NAJW_WYS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAZWA'] !== null ? autolinker.link(String(feature.properties['NAZWA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OBIEKT'] !== null ? autolinker.link(String(feature.properties['OBIEKT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OPR_UPUST'] !== null ? autolinker.link(String(feature.properties['OPR_UPUST']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OPR_ZBURZ'] !== null ? autolinker.link(String(feature.properties['OPR_ZBURZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POCH_HYDRO'] !== null ? autolinker.link(String(feature.properties['POCH_HYDRO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PRED_PRZEP'] !== null ? autolinker.link(String(feature.properties['PRED_PRZEP']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SREDNIA_GL'] !== null ? autolinker.link(String(feature.properties['SREDNIA_GL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['STAT_EKSPL'] !== null ? autolinker.link(String(feature.properties['STAT_EKSPL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SZEROKOSC'] !== null ? autolinker.link(String(feature.properties['SZEROKOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TAJNOSC'] !== null ? autolinker.link(String(feature.properties['TAJNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TYP_AKWED'] !== null ? autolinker.link(String(feature.properties['TYP_AKWED']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TYP_WYBRZ'] !== null ? autolinker.link(String(feature.properties['TYP_WYBRZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ZN_ORIENT'] !== null ? autolinker.link(String(feature.properties['ZN_ORIENT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POWIERZCHN'] !== null ? autolinker.link(String(feature.properties['POWIERZCHN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ID_12'] !== null ? autolinker.link(String(feature.properties['ID_12']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Le_1'] !== null ? autolinker.link(String(feature.properties['Shape_Le_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_kiedykolwiekshp_4_0() {
+            return {
+                pane: 'pane_kiedykolwiekshp_4',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(0,125,210,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_kiedykolwiekshp_4');
+        map.getPane('pane_kiedykolwiekshp_4').style.zIndex = 404;
+        map.getPane('pane_kiedykolwiekshp_4').style['mix-blend-mode'] = 'normal';
+        var layer_kiedykolwiekshp_4 = new L.geoJson(json_kiedykolwiekshp_4, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_kiedykolwiekshp_4',
+            layerName: 'layer_kiedykolwiekshp_4',
+            pane: 'pane_kiedykolwiekshp_4',
+            onEachFeature: pop_kiedykolwiekshp_4,
+            style: style_kiedykolwiekshp_4_0,
+        });
+        bounds_group.addLayer(layer_kiedykolwiekshp_4);
+        map.addLayer(layer_kiedykolwiekshp_4);
+        function pop_zawszeshp_5(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FID_poligo'] !== null ? autolinker.link(String(feature.properties['FID_poligo']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Id'] !== null ? autolinker.link(String(feature.properties['Id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['gridcode'] !== null ? autolinker.link(String(feature.properties['gridcode']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['InPoly_FID'] !== null ? autolinker.link(String(feature.properties['InPoly_FID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FID_rzeka_'] !== null ? autolinker.link(String(feature.properties['FID_rzeka_']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DLUG_BRZEG'] !== null ? autolinker.link(String(feature.properties['DLUG_BRZEG']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DLUGOSC'] !== null ? autolinker.link(String(feature.properties['DLUGOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DOKLADNOSC'] !== null ? autolinker.link(String(feature.properties['DOKLADNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DOSTEPNOSC'] !== null ? autolinker.link(String(feature.properties['DOSTEPNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['GLEBOKOSC'] !== null ? autolinker.link(String(feature.properties['GLEBOKOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ISTNIENIE'] !== null ? autolinker.link(String(feature.properties['ISTNIENIE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_HYDRO'] !== null ? autolinker.link(String(feature.properties['KAT_HYDRO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_PLYWU'] !== null ? autolinker.link(String(feature.properties['KAT_PLYWU']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_POJEMN'] !== null ? autolinker.link(String(feature.properties['KAT_POJEMN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_POLOZ'] !== null ? autolinker.link(String(feature.properties['KAT_POLOZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KAT_WODY'] !== null ? autolinker.link(String(feature.properties['KAT_WODY']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAJW_WYS'] !== null ? autolinker.link(String(feature.properties['NAJW_WYS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAZWA'] !== null ? autolinker.link(String(feature.properties['NAZWA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OBIEKT'] !== null ? autolinker.link(String(feature.properties['OBIEKT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OPR_UPUST'] !== null ? autolinker.link(String(feature.properties['OPR_UPUST']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OPR_ZBURZ'] !== null ? autolinker.link(String(feature.properties['OPR_ZBURZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POCH_HYDRO'] !== null ? autolinker.link(String(feature.properties['POCH_HYDRO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PRED_PRZEP'] !== null ? autolinker.link(String(feature.properties['PRED_PRZEP']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SREDNIA_GL'] !== null ? autolinker.link(String(feature.properties['SREDNIA_GL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['STAT_EKSPL'] !== null ? autolinker.link(String(feature.properties['STAT_EKSPL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SZEROKOSC'] !== null ? autolinker.link(String(feature.properties['SZEROKOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TAJNOSC'] !== null ? autolinker.link(String(feature.properties['TAJNOSC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TYP_AKWED'] !== null ? autolinker.link(String(feature.properties['TYP_AKWED']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TYP_WYBRZ'] !== null ? autolinker.link(String(feature.properties['TYP_WYBRZ']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ZN_ORIENT'] !== null ? autolinker.link(String(feature.properties['ZN_ORIENT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POWIERZCHN'] !== null ? autolinker.link(String(feature.properties['POWIERZCHN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ID_1'] !== null ? autolinker.link(String(feature.properties['ID_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FID_Rzeka1'] !== null ? autolinker.link(String(feature.properties['FID_Rzeka1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Id_12'] !== null ? autolinker.link(String(feature.properties['Id_12']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NoteType'] !== null ? autolinker.link(String(feature.properties['NoteType']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Name'] !== null ? autolinker.link(String(feature.properties['Name']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Notes'] !== null ? autolinker.link(String(feature.properties['Notes']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['created_us'] !== null ? autolinker.link(String(feature.properties['created_us']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['created_da'] !== null ? autolinker.link(String(feature.properties['created_da']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['last_edite'] !== null ? autolinker.link(String(feature.properties['last_edite']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['last_edi_1'] !== null ? autolinker.link(String(feature.properties['last_edi_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['pole_pow'] !== null ? autolinker.link(String(feature.properties['pole_pow']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['obwod'] !== null ? autolinker.link(String(feature.properties['obwod']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['compacness'] !== null ? autolinker.link(String(feature.properties['compacness']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Le_1'] !== null ? autolinker.link(String(feature.properties['Shape_Le_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_zawszeshp_5_0() {
+            return {
+                pane: 'pane_zawszeshp_5',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(0,213,255,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_zawszeshp_5');
+        map.getPane('pane_zawszeshp_5').style.zIndex = 405;
+        map.getPane('pane_zawszeshp_5').style['mix-blend-mode'] = 'normal';
+        var layer_zawszeshp_5 = new L.geoJson(json_zawszeshp_5, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_zawszeshp_5',
+            layerName: 'layer_zawszeshp_5',
+            pane: 'pane_zawszeshp_5',
+            onEachFeature: pop_zawszeshp_5,
+            style: style_zawszeshp_5_0,
+        });
+        bounds_group.addLayer(layer_zawszeshp_5);
+        map.addLayer(layer_zawszeshp_5);
+        function pop_wig_vmap_6(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['GRID_ID'] !== null ? autolinker.link(String(feature.properties['GRID_ID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PERCENTAGE'] !== null ? autolinker.link(String(feature.properties['PERCENTAGE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PERCENTA_1'] !== null ? autolinker.link(String(feature.properties['PERCENTA_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PERCENTA_2'] !== null ? autolinker.link(String(feature.properties['PERCENTA_2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">wig_vmap</th>\
+                        <td class="visible-with-data" id="wig_vmap">' + (feature.properties['wig_vmap'] !== null ? autolinker.link(String(feature.properties['wig_vmap']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['vmap_sent'] !== null ? autolinker.link(String(feature.properties['vmap_sent']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_wig_vmap_6_0(feature) {
+            if (feature.properties['wig_vmap'] >= -100.000000 && feature.properties['wig_vmap'] <= -80.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(215,25,28,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= -80.000000 && feature.properties['wig_vmap'] <= -60.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(232,91,59,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= -60.000000 && feature.properties['wig_vmap'] <= -40.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(249,157,89,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= -40.000000 && feature.properties['wig_vmap'] <= -20.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(254,201,129,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= -20.000000 && feature.properties['wig_vmap'] <= 0.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,237,171,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= 0.000000 && feature.properties['wig_vmap'] <= 20.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(235,247,173,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= 20.000000 && feature.properties['wig_vmap'] <= 40.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(196,230,135,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= 40.000000 && feature.properties['wig_vmap'] <= 60.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(150,210,101,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= 60.000000 && feature.properties['wig_vmap'] <= 80.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(88,180,83,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['wig_vmap'] >= 80.000000 && feature.properties['wig_vmap'] <= 100.000000 ) {
+                return {
+                pane: 'pane_wig_vmap_6',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(26,150,65,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_wig_vmap_6');
+        map.getPane('pane_wig_vmap_6').style.zIndex = 406;
+        map.getPane('pane_wig_vmap_6').style['mix-blend-mode'] = 'normal';
+        var layer_wig_vmap_6 = new L.geoJson(json_wig_vmap_6, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_wig_vmap_6',
+            layerName: 'layer_wig_vmap_6',
+            pane: 'pane_wig_vmap_6',
+            onEachFeature: pop_wig_vmap_6,
+            style: style_wig_vmap_6_0,
+        });
+        bounds_group.addLayer(layer_wig_vmap_6);
+        map.addLayer(layer_wig_vmap_6);
+        function pop_vmap_sentinel_7(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Area'] !== null ? autolinker.link(String(feature.properties['Shape_Area']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['GRID_ID'] !== null ? autolinker.link(String(feature.properties['GRID_ID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PERCENTAGE'] !== null ? autolinker.link(String(feature.properties['PERCENTAGE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PERCENTA_1'] !== null ? autolinker.link(String(feature.properties['PERCENTA_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PERCENTA_2'] !== null ? autolinker.link(String(feature.properties['PERCENTA_2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['wig_vmap'] !== null ? autolinker.link(String(feature.properties['wig_vmap']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">vmap_sent</th>\
+                        <td class="visible-with-data" id="vmap_sent">' + (feature.properties['vmap_sent'] !== null ? autolinker.link(String(feature.properties['vmap_sent']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_vmap_sentinel_7_0(feature) {
+            if (feature.properties['vmap_sent'] >= -100.000000 && feature.properties['vmap_sent'] <= -80.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(215,25,28,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= -80.000000 && feature.properties['vmap_sent'] <= -60.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(232,91,59,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= -60.000000 && feature.properties['vmap_sent'] <= -40.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(249,157,89,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= -40.000000 && feature.properties['vmap_sent'] <= -20.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(254,201,129,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= -20.000000 && feature.properties['vmap_sent'] <= 0.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,237,171,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= 0.000000 && feature.properties['vmap_sent'] <= 20.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(235,247,173,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= 20.000000 && feature.properties['vmap_sent'] <= 40.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(196,230,135,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= 40.000000 && feature.properties['vmap_sent'] <= 60.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(150,210,101,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= 60.000000 && feature.properties['vmap_sent'] <= 80.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(88,180,83,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['vmap_sent'] >= 80.000000 && feature.properties['vmap_sent'] <= 100.000000 ) {
+                return {
+                pane: 'pane_vmap_sentinel_7',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(26,150,65,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_vmap_sentinel_7');
+        map.getPane('pane_vmap_sentinel_7').style.zIndex = 407;
+        map.getPane('pane_vmap_sentinel_7').style['mix-blend-mode'] = 'normal';
+        var layer_vmap_sentinel_7 = new L.geoJson(json_vmap_sentinel_7, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_vmap_sentinel_7',
+            layerName: 'layer_vmap_sentinel_7',
+            pane: 'pane_vmap_sentinel_7',
+            onEachFeature: pop_vmap_sentinel_7,
+            style: style_vmap_sentinel_7_0,
+        });
+        bounds_group.addLayer(layer_vmap_sentinel_7);
+        map.addLayer(layer_vmap_sentinel_7);
+        const url = {"Nominatim OSM": "https://nominatim.openstreetmap.org/search?format=geojson&addressdetails=1&",
+        "France BAN": "https://api-adresse.data.gouv.fr/search/?"}
+        var photonControl = L.control.photon({
+            url: url["Nominatim OSM"],
+            feedbackLabel: '',
+            position: 'topleft',
+            includePosition: true,
+            initial: true,
+            // resultsHandler: myHandler,
+        }).addTo(map);
+        photonControl._container.childNodes[0].style.borderRadius="10px"
+        // Create a variable to store the geoJSON data
+        var x = null;
+        // Create a variable to store the marker
+        var marker = null;
+        // Add an event listener to the Photon control to create a marker from the returned geoJSON data
+        var z = null;
+        photonControl.on('selected', function(e) {
+            console.log(photonControl.search.resultsContainer);
+            if (x != null) {
+                map.removeLayer(obj3.marker);
+                map.removeLayer(x);
+            }
+            obj2.gcd = e.choice;
+            x = L.geoJSON(obj2.gcd).addTo(map);
+            var label = typeof obj2.gcd.properties.label === 'undefined' ? obj2.gcd.properties.display_name : obj2.gcd.properties.label;
+            obj3.marker = L.marker(x.getLayers()[0].getLatLng()).bindPopup(label).addTo(map);
+            map.setView(x.getLayers()[0].getLatLng(), 17);
+            z = typeof e.choice.properties.label === 'undefined'? e.choice.properties.display_name : e.choice.properties.label;
+            console.log(e);
+            e.target.input.value = z;
+        });
+        var search = document.getElementsByClassName("leaflet-photon leaflet-control")[0];
+        search.classList.add("leaflet-control-search")
+        search.style.display = "flex";
+        search.style.backgroundColor="rgba(255,255,255,0.5)" 
+
+        // Create the new button element
+        var button = document.createElement("div");
+        button.id = "gcd-button-control";
+        button.className = "gcd-gl-btn fa fa-search search-button";
+
+        // Insert the button at the beginning of the search control
+        search.insertBefore(button, search.firstChild);
+        last = search.lastChild;
+        last.style.display = "none";
+        button.addEventListener("click", function (e) {
+            if (last.style.display === "none") {
+                last.style.display = "block";
+            } else {
+                last.style.display = "none";
+            }
+        });
+        var overlaysTree = [
+            {label: 'vmap_sentinel<br /><table><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_100800.png" /></td><td>-100 - -80</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_80601.png" /></td><td>-80 - -60</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_60402.png" /></td><td>-60 - -40</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_40203.png" /></td><td>-40 - -20</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_2004.png" /></td><td>-20 - 0</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_0205.png" /></td><td>0 - 20</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_20406.png" /></td><td>20 - 40</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_40607.png" /></td><td>40 - 60</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_60808.png" /></td><td>60 - 80</td></tr><tr><td style="text-align: center;"><img src="legend/vmap_sentinel_7_801009.png" /></td><td>80 - 100</td></tr></table>', layer: layer_vmap_sentinel_7},
+            {label: 'wig_vmap<br /><table><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_100800.png" /></td><td>-100 - -80</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_80601.png" /></td><td>-80 - -60</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_60402.png" /></td><td>-60 - -40</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_40203.png" /></td><td>-40 - -20</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_2004.png" /></td><td>-20 - 0</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_0205.png" /></td><td>0 - 20</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_20406.png" /></td><td>20 - 40</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_40607.png" /></td><td>40 - 60</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_60808.png" /></td><td>60 - 80</td></tr><tr><td style="text-align: center;"><img src="legend/wig_vmap_6_801009.png" /></td><td>80 - 100</td></tr></table>', layer: layer_wig_vmap_6},
+            {label: '<img src="legend/zawszeshp_5.png" /> zawsze.shp', layer: layer_zawszeshp_5},
+            {label: '<img src="legend/kiedykolwiekshp_4.png" /> kiedykolwiek.shp', layer: layer_kiedykolwiekshp_4},
+            {label: '<img src="legend/sentinelshp_3.png" /> sentinel.shp', layer: layer_sentinelshp_3},
+            {label: '<img src="legend/vmapshp_2.png" /> vmap.shp', layer: layer_vmapshp_2},
+            {label: '<img src="legend/wigshp_1.png" /> wig.shp', layer: layer_wigshp_1},
+            {label: "Raster", layer: layer_Raster_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        resetLabels([layer_wigshp_1]);
+        map.on("zoomend", function(){
+            resetLabels([layer_wigshp_1]);
+        });
+        map.on("layeradd", function(){
+            resetLabels([layer_wigshp_1]);
+        });
+        map.on("layerremove", function(){
+            resetLabels([layer_wigshp_1]);
+        });
+        </script>        
+    </body>
+</html>
